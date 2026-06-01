@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+<meta name="theme-color" content="#0c0c0a" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="mobile-web-app-capable" content="yes" />
+<title>Training Log</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<style>
+  html, body { margin: 0; padding: 0; background: #0c0c0a; }
+  body { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+  #root { min-height: 100vh; }
+  .boot { color:#86857a; font-family: ui-monospace, monospace; text-align:center; padding-top:40vh; }
+</style>
+</head>
+<body>
+<div id="root"><div class="boot">Loading Training Log…</div></div>
+
+<!-- React + Babel from CDN. Once loaded & cached, the page works offline. -->
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useCallback } = React;
+
+// ── localStorage-backed storage shim (mirrors window.storage API) ──
+const LS = {
+  async get(key) {
+    const v = localStorage.getItem(key);
+    return v === null ? null : { key, value: v };
+  },
+  async set(key, value) {
+    localStorage.setItem(key, value);
+    return { key, value };
+  },
+  async delete(key) {
+    localStorage.removeItem(key);
+    return { key, deleted: true };
+  },
+  async list(prefix) {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!prefix || k.startsWith(prefix)) keys.push(k);
+    }
+    return { keys, prefix };
+  },
+};
+
+
+// ── Program data ─────────────────────────────────────────────
+const DAYS = [
+  {
+    id: "mon",
+    name: "Monday",
+    label: "Upper · Chest Priority + Biceps",
+    sections: [
+      {
+        title: "Main",
+        items: [
+          { id: "mon-1", name: "Flat Barbell Bench Press", scheme: "4 × 6–8", sets: 4, note: "Heavy · rest ~2 min", priority: true },
+          { id: "mon-2", name: "Incline Dumbbell Press", scheme: "4 × 8–10", sets: 4, note: "Upper chest · rest ~2 min", priority: true },
+          { id: "mon-3", name: "Cable Fly", scheme: "3 × 12–15", sets: 3, note: "Stretch under load · 60–90s" },
+          { id: "mon-4", name: "Bent-Over Row", scheme: "3 × 8–10", sets: 3, note: "Rest ~2 min" },
+          { id: "mon-5", name: "Pull-Ups", scheme: "3 × 6–10", sets: 3, note: "Add weight · rest ~2 min" },
+          { id: "mon-6", name: "DB Lateral Raises", scheme: "3 × 12–15", sets: 3, note: "60–90s" },
+          { id: "mon-7", name: "Preacher Curls", scheme: "3 × 10–12", sets: 3, note: "60–90s" },
+          { id: "mon-8", name: "Incline DB Curls", scheme: "3 × 10–12", sets: 3, note: "Long head · 60–90s" },
+        ],
+      },
+      {
+        title: "Abs (alternate)",
+        items: [
+          { id: "mon-9", name: "Weighted Cable Crunch", scheme: "3 × 12–15", sets: 3, note: "Progressive load" },
+          { id: "mon-10", name: "Hanging Leg Raises", scheme: "3 × 10–15", sets: 3, note: "Add weight to progress" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "tue",
+    name: "Tuesday",
+    label: "Circuit + Climbing",
+    sections: [
+      {
+        title: "Unilateral Legs",
+        items: [
+          { id: "tue-1", name: "Bulgarian Split Squats", scheme: "3 × 8–10 ea", sets: 3, note: "Controlled" },
+        ],
+      },
+      {
+        title: "Circuit — 3 Rounds",
+        items: [
+          { id: "tue-2", name: "Round 1 — KB swings · push-ups · squats · sit-ups · burpees", scheme: "Round", sets: 1, note: "Minimal rest" },
+          { id: "tue-3", name: "Round 2 — KB swings · push-ups · squats · sit-ups · burpees", scheme: "Round", sets: 1, note: "60–90s rest after" },
+          { id: "tue-4", name: "Round 3 — KB swings · push-ups · squats · sit-ups · burpees", scheme: "Round", sets: 1, note: "Empty the tank" },
+        ],
+      },
+      {
+        title: "Triceps",
+        items: [
+          { id: "tue-6", name: "Overhead Cable Extension", scheme: "3 × 10–12", sets: 3, note: "Long head" },
+          { id: "tue-7", name: "Cable Pushdowns", scheme: "3 × 12–15", sets: 3, note: "Rope or bar" },
+        ],
+      },
+      {
+        title: "Finish",
+        items: [
+          { id: "tue-8", name: "Rock Climbing Session", scheme: "—", sets: 1, note: "Grip & endurance" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "thu",
+    name: "Thursday",
+    label: "Upper · Chest + Back + Biceps",
+    sections: [
+      {
+        title: "Main",
+        items: [
+          { id: "thu-1", name: "Incline Barbell Press", scheme: "4 × 8–10", sets: 4, note: "Upper chest · rest ~2 min", priority: true },
+          { id: "thu-2", name: "Chest Dips", scheme: "3 × 8–12", sets: 3, note: "Lean forward · rest ~2 min" },
+          { id: "thu-3", name: "Lat Pulldown", scheme: "3 × 10–12", sets: 3, note: "Rest ~2 min" },
+          { id: "thu-4", name: "Seated Row Machine", scheme: "3 × 10–12", sets: 3, note: "Squeeze · rest ~2 min" },
+          { id: "thu-5", name: "Seated / DB Overhead Press", scheme: "3 × 8–10", sets: 3, note: "Rest ~2 min" },
+          { id: "thu-6", name: "Face Pulls", scheme: "3 × 15–20", sets: 3, note: "Rear delt · 60–90s" },
+          { id: "thu-6b", name: "Cable Lateral Raises", scheme: "3 × 12–15", sets: 3, note: "Constant tension · 60–90s" },
+          { id: "thu-7", name: "Hammer Curls", scheme: "3 × 10–12", sets: 3, note: "60–90s" },
+        ],
+      },
+      {
+        title: "Abs (alternate)",
+        items: [
+          { id: "thu-8", name: "Seated Weighted Ab Crunch", scheme: "3 × 12–15", sets: 3, note: "Machine · progressive" },
+          { id: "thu-9", name: "Hanging Leg Raises", scheme: "3 × 10–15", sets: 3, note: "Add weight" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "fri",
+    name: "Friday",
+    label: "Lower Body · Heavy + Triceps",
+    sections: [
+      {
+        title: "Lower Body",
+        items: [
+          { id: "fri-1", name: "Barbell Squat", scheme: "4 × 6–8", sets: 4, note: "Heavy · rest 2–3 min · film past 90kg", priority: true },
+          { id: "fri-2", name: "Leg Press", scheme: "4 × 10–12", sets: 4, note: "Feet low · rest ~2 min", priority: true },
+          { id: "fri-3", name: "Romanian Deadlifts", scheme: "3 × 8–10", sets: 3, note: "Hip hinge · bar close · ~2 min" },
+          { id: "fri-4", name: "Leg Extensions", scheme: "3 × 12–15", sets: 3, note: "Full ROM · 60–90s" },
+          { id: "fri-5", name: "Hamstring Curls", scheme: "3 × 12–15", sets: 3, note: "60–90s" },
+          { id: "fri-6", name: "Calf Raises", scheme: "4 × 12–15", sets: 4, note: "60–90s" },
+        ],
+      },
+      {
+        title: "Triceps & Abs",
+        items: [
+          { id: "fri-7", name: "Overhead Cable Extension", scheme: "3 × 12–15", sets: 3, note: "Long head" },
+          { id: "fri-8", name: "Single Arm Pushdown", scheme: "3 × 12–15", sets: 3, note: "Unilateral finisher" },
+          { id: "fri-9", name: "Cable / Seated Crunch", scheme: "3 × 12–15", sets: 3, note: "Alternate machine" },
+          { id: "fri-10", name: "Hanging Leg Raises", scheme: "3 × 10–15", sets: 3, note: "Add weight" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "sat",
+    name: "Saturday",
+    label: "Hike / Recovery Swim",
+    sections: [
+      {
+        title: "Active Recovery (alternate weekly)",
+        items: [
+          { id: "sat-1", name: "Hike", scheme: "—", sets: 1, note: "Moderate pace, terrain to preference" },
+          { id: "sat-2", name: "Recovery Swim", scheme: "—", sets: 1, note: "Easy pace, flush fatigue" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "sun",
+    name: "Sunday",
+    label: "Easy Run",
+    sections: [
+      {
+        title: "Conditioning",
+        items: [
+          { id: "sun-1", name: "Steady-State Run", scheme: "5–10k", sets: 1, note: "Low intensity · keep the aerobic base ticking" },
+        ],
+      },
+    ],
+  },
+];
+
+const TOTAL_SETS = DAYS.reduce(
+  (acc, d) => acc + d.sections.reduce((s, sec) => s + sec.items.reduce((i, it) => i + it.sets, 0), 0),
+  0
+);
+
+const ORDER = ["mon", "tue", "thu", "fri", "sat", "sun"];
+const weekNum = (wk) => {
+  const m = wk.match(/(\d{4})-W(\d+)/);
+  return m ? parseInt(m[1]) * 100 + parseInt(m[2]) : 0;
+};
+const weekLabel = (wk) => {
+  const m = wk.match(/(\d{4})-W(\d+)/);
+  return m ? `Wk ${m[2]} '${m[1].slice(2)}` : wk;
+};
+const rag = (pct) => (pct >= 80 ? "#d4ff3f" : pct >= 50 ? "#ffb02e" : "#ff5e3a");
+const ragText = (pct) => (pct >= 80 ? "on track" : pct >= 50 ? "partial" : "missed");
+const todayId = () => {
+  const map = { 1: "mon", 2: "tue", 4: "thu", 5: "fri", 6: "sat", 0: "sun" };
+  return map[new Date().getDay()] || "mon";
+};
+
+function App() {
+  const [active, setActive] = useState(todayId());
+  const [progress, setProgress] = useState({}); // weekly: { itemId: completedSetCount }
+  const [history, setHistory] = useState({});   // permanent: { itemId: [{date, weight, reps}] }
+  const [loaded, setLoaded] = useState(false);
+  const [week, setWeek] = useState("");
+  const [openLog, setOpenLog] = useState(null); // itemId whose log is expanded
+  const [draft, setDraft] = useState({ weight: "", reps: "" });
+  const [view, setView] = useState("train"); // "train" | "progress"
+  const [allWeeks, setAllWeeks] = useState([]); // [{week, done, total, pct}]
+
+  const weekKey = useCallback((w) => `bulk-tracker:${w}`, []);
+  const HIST_KEY = "bulk-tracker:history";
+
+  // current week key
+  useEffect(() => {
+    const now = new Date();
+    const onejan = new Date(now.getFullYear(), 0, 1);
+    const wk = Math.ceil((((now - onejan) / 86400000) + onejan.getDay() + 1) / 7);
+    setWeek(`${now.getFullYear()}-W${wk}`);
+  }, []);
+
+  // load weekly progress + permanent history
+  useEffect(() => {
+    if (!week) return;
+    (async () => {
+      try {
+        const res = await LS.get(weekKey(week));
+        if (res && res.value) setProgress(JSON.parse(res.value));
+      } catch (e) {}
+      try {
+        const h = await LS.get(HIST_KEY);
+        if (h && h.value) setHistory(JSON.parse(h.value));
+      } catch (e) {}
+      setLoaded(true);
+    })();
+  }, [week, weekKey]);
+
+  const persistWeek = useCallback(
+    async (next) => {
+      if (!week) return;
+      try { await LS.set(weekKey(week), JSON.stringify(next)); }
+      catch (e) { console.error("save failed", e); }
+    },
+    [week, weekKey]
+  );
+
+  const persistHistory = useCallback(async (next) => {
+    try { await LS.set(HIST_KEY, JSON.stringify(next)); }
+    catch (e) { console.error("history save failed", e); }
+  }, []);
+
+  const setItem = (id, val) => {
+    setProgress((prev) => {
+      const next = { ...prev, [id]: val };
+      persistWeek(next);
+      return next;
+    });
+  };
+
+  const toggleSet = (item, idx) => {
+    const done = progress[item.id] || 0;
+    const next = idx < done ? idx : idx + 1;
+    setItem(item.id, next);
+  };
+
+  const logWeight = (item) => {
+    const w = parseFloat(draft.weight);
+    if (isNaN(w)) return;
+    const entry = { date: new Date().toISOString().slice(0, 10), weight: w, reps: draft.reps || "" };
+    setHistory((prev) => {
+      const list = prev[item.id] ? [...prev[item.id]] : [];
+      list.push(entry);
+      const next = { ...prev, [item.id]: list };
+      persistHistory(next);
+      return next;
+    });
+    setDraft({ weight: "", reps: "" });
+  };
+
+  const deleteEntry = (itemId, idx) => {
+    setHistory((prev) => {
+      const list = [...(prev[itemId] || [])];
+      list.splice(idx, 1);
+      const next = { ...prev, [itemId]: list };
+      persistHistory(next);
+      return next;
+    });
+  };
+
+  const resetDay = (day) => {
+    setProgress((prev) => {
+      const next = { ...prev };
+      day.sections.forEach((sec) => sec.items.forEach((it) => delete next[it.id]));
+      persistWeek(next);
+      return next;
+    });
+  };
+
+  // Scan all stored weeks for the progress tab
+  const loadAllWeeks = useCallback(async () => {
+    try {
+      const res = await LS.list("bulk-tracker:");
+      const keys = (res && res.keys) ? res.keys : [];
+      const weekKeys = keys.filter((k) => /bulk-tracker:\d{4}-W\d+$/.test(k));
+      const rows = [];
+      for (const k of weekKeys) {
+        try {
+          const r = await LS.get(k);
+          if (!r || !r.value) continue;
+          const data = JSON.parse(r.value);
+          const done = Object.values(data).reduce((a, b) => a + b, 0);
+          rows.push({ week: k.replace("bulk-tracker:", ""), done: Math.min(done, TOTAL_SETS), total: TOTAL_SETS });
+        } catch (e) {}
+      }
+      rows.sort((a, b) => weekNum(a.week) - weekNum(b.week));
+      rows.forEach((r) => { r.pct = Math.round((r.done / r.total) * 100); });
+      setAllWeeks(rows);
+    } catch (e) {
+      setAllWeeks([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (view === "progress") loadAllWeeks();
+  }, [view, loadAllWeeks, progress]);
+
+  const dayStats = (day) => {
+    let total = 0, done = 0;
+    day.sections.forEach((sec) =>
+      sec.items.forEach((it) => {
+        total += it.sets;
+        done += Math.min(progress[it.id] || 0, it.sets);
+      })
+    );
+    return { total, done, pct: total ? Math.round((done / total) * 100) : 0 };
+  };
+
+  const weekDone = Object.entries(progress).reduce((acc, [, v]) => acc + v, 0);
+  const weekPct = Math.round((Math.min(weekDone, TOTAL_SETS) / TOTAL_SETS) * 100);
+
+  const day = DAYS.find((d) => d.id === active);
+  const stats = dayStats(day);
+
+  return (
+    <div style={S.root}>
+      <style>{CSS}</style>
+
+      <header style={S.header}>
+        <div>
+          <div style={S.kicker}>LEAN BULK · 75KG @ 12%</div>
+          <h1 style={S.h1}>Training Log</h1>
+        </div>
+        <div style={S.weekRing}>
+          <Ring pct={weekPct} size={66} stroke={7} />
+          <div style={S.weekRingLabel}>
+            <span style={S.weekRingNum}>{weekPct}%</span>
+            <span style={S.weekRingSub}>week</span>
+          </div>
+        </div>
+      </header>
+
+      <div style={S.viewToggle}>
+        <button
+          className="vt"
+          style={{ ...S.vtBtn, ...(view === "train" ? S.vtActive : {}) }}
+          onClick={() => setView("train")}
+        >Train</button>
+        <button
+          className="vt"
+          style={{ ...S.vtBtn, ...(view === "progress" ? S.vtActive : {}) }}
+          onClick={() => setView("progress")}
+        >Progress</button>
+      </div>
+
+      {view === "train" && (
+      <>
+      <nav style={S.tabs}>
+        {ORDER.map((id) => {
+          const d = DAYS.find((x) => x.id === id);
+          const st = dayStats(d);
+          const isActive = id === active;
+          const isToday = id === todayId();
+          return (
+            <button
+              key={id}
+              onClick={() => setActive(id)}
+              className="tab"
+              style={{
+                ...S.tab,
+                ...(isActive ? S.tabActive : {}),
+              }}
+            >
+              <span style={S.tabName}>{d.name.slice(0, 3)}</span>
+              <span style={{ ...S.tabDot, opacity: st.pct === 100 ? 1 : st.done > 0 ? 0.5 : 0.15 }} />
+              {isToday && <span style={S.todayTick} />}
+            </button>
+          );
+        })}
+      </nav>
+
+      <div style={S.dayHead}>
+        <div>
+          <h2 style={S.h2}>{day.name}</h2>
+          <div style={S.dayLabel}>{day.label}</div>
+        </div>
+        <button className="reset" style={S.reset} onClick={() => resetDay(day)}>reset</button>
+      </div>
+
+      <div style={S.dayBar}>
+        <div style={{ ...S.dayBarFill, width: `${stats.pct}%` }} />
+        <span style={S.dayBarText}>{stats.done}/{stats.total} sets</span>
+      </div>
+
+      <main style={S.main}>
+        {day.sections.map((sec) => (
+          <section key={sec.title} style={S.section}>
+            <div style={S.secTitle}>{sec.title}</div>
+            {sec.items.map((item) => {
+              const done = Math.min(progress[item.id] || 0, item.sets);
+              const complete = done >= item.sets;
+              const log = history[item.id] || [];
+              const last = log[log.length - 1];
+              const prev = log[log.length - 2];
+              const trend = last && prev ? last.weight - prev.weight : 0;
+              const isOpen = openLog === item.id;
+              const trackable = item.scheme !== "—" && item.scheme !== "Round";
+              return (
+                <div
+                  key={item.id}
+                  style={{ ...S.card, ...(complete ? S.cardDone : {}), ...(item.priority ? S.cardPriority : {}) }}
+                >
+                  <div style={S.cardTop}>
+                    <div style={S.cardName}>
+                      {item.priority && <span style={S.star}>★</span>}
+                      <span style={{ textDecoration: complete ? "line-through" : "none", opacity: complete ? 0.55 : 1 }}>
+                        {item.name}
+                      </span>
+                    </div>
+                    <div style={S.scheme}>{item.scheme}</div>
+                  </div>
+                  <div style={S.cardBottom}>
+                    <div style={S.note}>{item.note}</div>
+                    <div style={S.pips}>
+                      {Array.from({ length: item.sets }).map((_, i) => (
+                        <button
+                          key={i}
+                          aria-label={`set ${i + 1}`}
+                          onClick={() => toggleSet(item, i)}
+                          className="pip"
+                          style={{ ...S.pip, ...(i < done ? S.pipOn : {}) }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  {trackable && (
+                    <div style={S.logRow}>
+                      <button
+                        className="logbtn"
+                        style={S.logBtn}
+                        onClick={() => { setOpenLog(isOpen ? null : item.id); setDraft({ weight: "", reps: "" }); }}
+                      >
+                        {isOpen ? "× close" : "⊕ log weight"}
+                      </button>
+                      {last && (
+                        <div style={S.lastWrap}>
+                          <span style={S.lastVal}>{last.weight}kg{last.reps ? ` × ${last.reps}` : ""}</span>
+                          {trend !== 0 && (
+                            <span style={{ ...S.trend, color: trend > 0 ? "#d4ff3f" : "#ff5e3a" }}>
+                              {trend > 0 ? "▲" : "▼"} {Math.abs(trend)}kg
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {isOpen && (
+                    <div style={S.logPanel}>
+                      <div style={S.inputRow}>
+                        <input
+                          type="number" inputMode="decimal" placeholder="kg"
+                          value={draft.weight}
+                          onChange={(e) => setDraft((d) => ({ ...d, weight: e.target.value }))}
+                          style={S.input}
+                        />
+                        <input
+                          type="text" inputMode="numeric" placeholder="reps"
+                          value={draft.reps}
+                          onChange={(e) => setDraft((d) => ({ ...d, reps: e.target.value }))}
+                          style={S.input}
+                        />
+                        <button className="savebtn" style={S.saveBtn} onClick={() => logWeight(item)}>save</button>
+                      </div>
+                      {log.length > 0 ? (
+                        <>
+                          <Spark data={log} />
+                          <div style={S.histList}>
+                            {[...log].reverse().slice(0, 8).map((e, ri) => {
+                              const realIdx = log.length - 1 - ri;
+                              return (
+                                <div key={realIdx} style={S.histItem}>
+                                  <span style={S.histDate}>{e.date.slice(5)}</span>
+                                  <span style={S.histWeight}>{e.weight}kg{e.reps ? ` × ${e.reps}` : ""}</span>
+                                  <button style={S.histDel} className="histdel" onClick={() => deleteEntry(item.id, realIdx)}>×</button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </>
+                      ) : (
+                        <div style={S.emptyLog}>No entries yet — log your working weight to start tracking progress.</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+        ))}
+        <div style={S.footer}>
+          {loaded ? `Saved automatically · ${week}` : "Loading…"}
+        </div>
+      </main>
+      </>
+      )}
+
+      {view === "progress" && (
+        <ProgressView weeks={allWeeks} history={history} currentWeek={week} />
+      )}
+    </div>
+  );
+}
+
+function ProgressView({ weeks, history, currentWeek }) {
+  // Build a per-exercise progression summary (first vs latest logged weight)
+  const lifts = [];
+  Object.entries(history).forEach(([id, log]) => {
+    if (!log || log.length === 0) return;
+    const name = lookupName(id);
+    if (!name) return;
+    const first = log[0].weight;
+    const latest = log[log.length - 1].weight;
+    lifts.push({ id, name, first, latest, delta: +(latest - first).toFixed(1), sessions: log.length });
+  });
+  lifts.sort((a, b) => b.delta - a.delta);
+
+  const hasWeeks = weeks && weeks.length > 0;
+  const avg = hasWeeks ? Math.round(weeks.reduce((a, w) => a + w.pct, 0) / weeks.length) : 0;
+
+  return (
+    <main style={S.main}>
+      <div style={S.pSectionTitle}>Weekly Consistency</div>
+      <div style={S.pSub}>Set completion per week · RAG-rated (green ≥80%, amber ≥50%, red below)</div>
+
+      {!hasWeeks && (
+        <div style={S.emptyBig}>No completed weeks logged yet. Tick off sets on the Train tab and your week-by-week history will build here.</div>
+      )}
+
+      {hasWeeks && (
+        <>
+          <div style={S.weekChart}>
+            {weeks.map((w) => {
+              const isCurrent = `bulk-tracker:${currentWeek}` === `bulk-tracker:${w.week}`;
+              return (
+                <div key={w.week} style={S.weekCol}>
+                  <div style={S.weekBarTrack}>
+                    <div style={{ ...S.weekBarFill, height: `${Math.max(w.pct, 3)}%`, background: rag(w.pct) }} />
+                  </div>
+                  <div style={{ ...S.weekColPct, color: rag(w.pct) }}>{w.pct}</div>
+                  <div style={{ ...S.weekColLabel, fontWeight: isCurrent ? 700 : 400, color: isCurrent ? "#f4f3ec" : "#6f6e64" }}>
+                    {weekLabel(w.week)}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div style={S.weekList}>
+            {[...weeks].reverse().map((w, i) => {
+              const reversed = [...weeks].reverse();
+              const nextOlder = reversed[i + 1];
+              const wow = nextOlder ? w.pct - nextOlder.pct : null;
+              return (
+                <div key={w.week} style={S.weekRow}>
+                  <span style={{ ...S.ragDot, background: rag(w.pct) }} />
+                  <span style={S.weekRowLabel}>{weekLabel(w.week)}</span>
+                  <span style={S.weekRowSets}>{w.done}/{w.total}</span>
+                  <span style={{ ...S.weekRowPct, color: rag(w.pct) }}>{w.pct}%</span>
+                  <span style={S.weekRowTag}>{ragText(w.pct)}</span>
+                  {wow !== null && wow !== 0 && (
+                    <span style={{ ...S.wow, color: wow > 0 ? "#d4ff3f" : "#ff5e3a" }}>
+                      {wow > 0 ? "▲" : "▼"}{Math.abs(wow)}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div style={S.avgRow}>Average completion across {weeks.length} week{weeks.length > 1 ? "s" : ""}: <b style={{ color: rag(avg) }}>{avg}%</b></div>
+        </>
+      )}
+
+      <div style={{ ...S.pSectionTitle, marginTop: 30 }}>Strength Progression</div>
+      <div style={S.pSub}>Change in logged weight since you started tracking each lift</div>
+
+      {lifts.length === 0 && (
+        <div style={S.emptyBig}>No weights logged yet. Use “⊕ log weight” on the Train tab to start building progression here.</div>
+      )}
+
+      {lifts.map((l) => {
+        const up = l.delta > 0, flat = l.delta === 0;
+        const col = up ? "#d4ff3f" : flat ? "#ffb02e" : "#ff5e3a";
+        return (
+          <div key={l.id} style={S.liftRow}>
+            <span style={{ ...S.ragDot, background: col }} />
+            <div style={S.liftMain}>
+              <div style={S.liftName}>{l.name}</div>
+              <div style={S.liftSub}>{l.first}kg → {l.latest}kg · {l.sessions} session{l.sessions > 1 ? "s" : ""}</div>
+            </div>
+            <span style={{ ...S.liftDelta, color: col }}>
+              {up ? "▲" : flat ? "■" : "▼"} {l.delta > 0 ? "+" : ""}{l.delta}kg
+            </span>
+          </div>
+        );
+      })}
+      <div style={S.footer}>Weekly data saved per week · weights saved permanently</div>
+    </main>
+  );
+}
+
+function lookupName(id) {
+  for (const d of DAYS) {
+    for (const sec of d.sections) {
+      for (const it of sec.items) {
+        if (it.id === id) return it.name;
+      }
+    }
+  }
+  return null;
+}
+
+function Spark({ data }) {
+  if (!data || data.length < 2) {
+    return <div style={{ fontSize: 10, color: "#6f6e64", padding: "8px 2px 4px", letterSpacing: 0.5 }}>
+      Log 2+ sessions to see your progression line.
+    </div>;
+  }
+  const w = 240, h = 46, pad = 6;
+  const weights = data.map((d) => d.weight);
+  const min = Math.min(...weights), max = Math.max(...weights);
+  const range = max - min || 1;
+  const pts = data.map((d, i) => {
+    const x = pad + (i / (data.length - 1)) * (w - pad * 2);
+    const y = h - pad - ((d.weight - min) / range) * (h - pad * 2);
+    return [x, y];
+  });
+  const path = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+  const area = `${path} L${pts[pts.length - 1][0].toFixed(1)},${h} L${pts[0][0].toFixed(1)},${h} Z`;
+  return (
+    <div style={{ margin: "10px 0 4px" }}>
+      <svg width="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ display: "block" }}>
+        <defs>
+          <linearGradient id="sg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#d4ff3f" stopOpacity="0.35" />
+            <stop offset="100%" stopColor="#d4ff3f" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path d={area} fill="url(#sg)" />
+        <path d={path} fill="none" stroke="#d4ff3f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        {pts.map((p, i) => (
+          <circle key={i} cx={p[0]} cy={p[1]} r={i === pts.length - 1 ? 3 : 1.8} fill="#d4ff3f" />
+        ))}
+      </svg>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9, color: "#6f6e64", marginTop: 2 }}>
+        <span>{min}kg</span>
+        <span style={{ color: "#86857a" }}>{data.length} sessions</span>
+        <span>{max}kg</span>
+      </div>
+    </div>
+  );
+}
+
+function Ring({ pct, size = 66, stroke = 7 }) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const off = c - (pct / 100) * c;
+  return (
+    <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
+      <circle cx={size / 2} cy={size / 2} r={r} stroke="#26261f" strokeWidth={stroke} fill="none" />
+      <circle
+        cx={size / 2} cy={size / 2} r={r}
+        stroke="#d4ff3f" strokeWidth={stroke} fill="none"
+        strokeDasharray={c} strokeDashoffset={off} strokeLinecap="round"
+        style={{ transition: "stroke-dashoffset 0.5s ease" }}
+      />
+    </svg>
+  );
+}
+
+// ── Styles ───────────────────────────────────────────────────
+const S = {
+  root: {
+    minHeight: "100vh", background: "#0c0c0a", color: "#f4f3ec",
+    fontFamily: "'Space Mono', ui-monospace, monospace", maxWidth: 540, margin: "0 auto",
+    padding: "0 0 40px", position: "relative",
+  },
+  header: {
+    display: "flex", justifyContent: "space-between", alignItems: "center",
+    padding: "28px 22px 18px", position: "sticky", top: 0, zIndex: 5,
+    background: "linear-gradient(#0c0c0a 70%, rgba(12,12,10,0))",
+  },
+  kicker: { fontSize: 10, letterSpacing: 3, color: "#d4ff3f", fontWeight: 700 },
+  h1: { margin: "4px 0 0", fontSize: 30, fontWeight: 700, letterSpacing: -1, fontFamily: "'Archivo', sans-serif" },
+  weekRing: { position: "relative", width: 66, height: 66, display: "grid", placeItems: "center" },
+  weekRingLabel: { position: "absolute", textAlign: "center", lineHeight: 1 },
+  weekRingNum: { display: "block", fontSize: 16, fontWeight: 700, color: "#fff" },
+  weekRingSub: { display: "block", fontSize: 8, letterSpacing: 1, color: "#86857a", marginTop: 2 },
+  tabs: { display: "flex", gap: 6, padding: "0 16px 14px", overflowX: "auto" },
+  tab: {
+    flex: "1 0 auto", minWidth: 56, position: "relative", border: "1px solid #222218",
+    background: "#141410", color: "#86857a", borderRadius: 12, padding: "12px 6px 14px",
+    cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 7,
+    fontFamily: "'Space Mono', monospace", transition: "all .18s",
+  },
+  tabActive: { background: "#d4ff3f", color: "#0c0c0a", borderColor: "#d4ff3f", fontWeight: 700 },
+  tabName: { fontSize: 12, letterSpacing: 1, textTransform: "uppercase" },
+  tabDot: { width: 6, height: 6, borderRadius: "50%", background: "currentColor" },
+  todayTick: { position: "absolute", top: 6, right: 8, width: 4, height: 4, borderRadius: "50%", background: "#ff5e3a" },
+  dayHead: { display: "flex", justifyContent: "space-between", alignItems: "flex-end", padding: "8px 22px 12px" },
+  h2: { margin: 0, fontSize: 22, fontFamily: "'Archivo', sans-serif", fontWeight: 700 },
+  dayLabel: { fontSize: 11, color: "#86857a", marginTop: 3, letterSpacing: 0.5 },
+  reset: {
+    background: "transparent", border: "1px solid #2a2a1e", color: "#86857a",
+    borderRadius: 8, padding: "5px 12px", fontSize: 10, letterSpacing: 1,
+    cursor: "pointer", fontFamily: "'Space Mono', monospace", textTransform: "uppercase",
+  },
+  dayBar: {
+    margin: "0 22px 18px", height: 26, background: "#141410", borderRadius: 8,
+    position: "relative", overflow: "hidden", border: "1px solid #1f1f16",
+  },
+  dayBarFill: {
+    height: "100%", background: "linear-gradient(90deg,#9bce1f,#d4ff3f)",
+    transition: "width .45s cubic-bezier(.2,.8,.2,1)",
+  },
+  dayBarText: {
+    position: "absolute", inset: 0, display: "grid", placeItems: "center",
+    fontSize: 11, letterSpacing: 1, color: "#f4f3ec", mixBlendMode: "difference",
+  },
+  main: { padding: "0 16px" },
+  section: { marginBottom: 22 },
+  secTitle: {
+    fontSize: 10, letterSpacing: 2.5, color: "#86857a", textTransform: "uppercase",
+    margin: "0 6px 10px", fontWeight: 700,
+  },
+  card: {
+    background: "#141410", border: "1px solid #1f1f16", borderRadius: 14,
+    padding: "14px 16px", marginBottom: 9, transition: "all .2s",
+  },
+  cardDone: { background: "#101309", borderColor: "#2c3a10" },
+  cardPriority: { borderLeft: "3px solid #d4ff3f" },
+  cardTop: { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 },
+  cardName: { fontSize: 14, fontWeight: 700, fontFamily: "'Archivo', sans-serif", lineHeight: 1.25 },
+  star: { color: "#d4ff3f", marginRight: 6, fontSize: 11 },
+  scheme: { fontSize: 12, color: "#d4ff3f", whiteSpace: "nowrap", fontWeight: 700 },
+  cardBottom: { display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 11, gap: 12 },
+  note: { fontSize: 10.5, color: "#6f6e64", lineHeight: 1.3, flex: 1 },
+  pips: { display: "flex", gap: 6 },
+  pip: {
+    width: 26, height: 26, borderRadius: 8, border: "1.5px solid #2e2e20",
+    background: "transparent", cursor: "pointer", padding: 0, transition: "all .15s",
+  },
+  pipOn: { background: "#d4ff3f", borderColor: "#d4ff3f", boxShadow: "0 0 10px rgba(212,255,63,.4)" },
+  logRow: { display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 11, paddingTop: 11, borderTop: "1px dashed #232318" },
+  logBtn: {
+    background: "transparent", border: "none", color: "#86857a", fontSize: 11,
+    letterSpacing: 0.5, cursor: "pointer", padding: 0, fontFamily: "'Space Mono', monospace",
+  },
+  lastWrap: { display: "flex", alignItems: "center", gap: 8 },
+  lastVal: { fontSize: 12, color: "#f4f3ec", fontWeight: 700 },
+  trend: { fontSize: 10, fontWeight: 700 },
+  logPanel: { marginTop: 12, background: "#0e0e0b", borderRadius: 10, padding: 12, border: "1px solid #1c1c13" },
+  inputRow: { display: "flex", gap: 8 },
+  input: {
+    flex: 1, minWidth: 0, background: "#16160f", border: "1px solid #2a2a1e", borderRadius: 8,
+    color: "#f4f3ec", padding: "10px 12px", fontSize: 14, fontFamily: "'Space Mono', monospace",
+    outline: "none",
+  },
+  saveBtn: {
+    background: "#d4ff3f", border: "none", color: "#0c0c0a", borderRadius: 8, padding: "0 18px",
+    fontSize: 12, fontWeight: 700, letterSpacing: 1, cursor: "pointer", fontFamily: "'Space Mono', monospace",
+    textTransform: "uppercase",
+  },
+  histList: { marginTop: 8 },
+  histItem: { display: "flex", alignItems: "center", gap: 10, padding: "5px 2px", borderBottom: "1px solid #18180f" },
+  histDate: { fontSize: 10, color: "#6f6e64", width: 42 },
+  histWeight: { fontSize: 12, color: "#cfcfc4", flex: 1, fontWeight: 700 },
+  histDel: { background: "transparent", border: "none", color: "#4d4d44", fontSize: 16, cursor: "pointer", padding: "0 4px", lineHeight: 1 },
+  emptyLog: { fontSize: 10.5, color: "#6f6e64", lineHeight: 1.4, paddingTop: 6 },
+  viewToggle: { display: "flex", gap: 6, padding: "0 22px 14px" },
+  vtBtn: {
+    flex: 1, border: "1px solid #222218", background: "#141410", color: "#86857a",
+    borderRadius: 10, padding: "10px 0", fontSize: 12, letterSpacing: 1.5, cursor: "pointer",
+    fontFamily: "'Space Mono', monospace", textTransform: "uppercase", transition: "all .18s",
+  },
+  vtActive: { background: "#1c1c12", color: "#d4ff3f", borderColor: "#d4ff3f" },
+  pSectionTitle: { fontSize: 13, letterSpacing: 1.5, fontWeight: 700, fontFamily: "'Archivo', sans-serif", color: "#f4f3ec", margin: "4px 6px 4px", textTransform: "uppercase" },
+  pSub: { fontSize: 10.5, color: "#6f6e64", margin: "0 6px 14px", lineHeight: 1.4 },
+  emptyBig: { fontSize: 12, color: "#86857a", lineHeight: 1.5, background: "#141410", border: "1px solid #1f1f16", borderRadius: 12, padding: 16, margin: "0 0 10px" },
+  weekChart: { display: "flex", gap: 8, alignItems: "flex-end", padding: "6px 6px 0", overflowX: "auto", minHeight: 150 },
+  weekCol: { flex: "1 0 auto", minWidth: 38, display: "flex", flexDirection: "column", alignItems: "center", gap: 5 },
+  weekBarTrack: { width: "100%", maxWidth: 30, height: 110, background: "#141410", borderRadius: 7, border: "1px solid #1f1f16", display: "flex", alignItems: "flex-end", overflow: "hidden" },
+  weekBarFill: { width: "100%", borderRadius: 6, transition: "height .5s cubic-bezier(.2,.8,.2,1)" },
+  weekColPct: { fontSize: 11, fontWeight: 700 },
+  weekColLabel: { fontSize: 8.5, letterSpacing: 0.3, textAlign: "center", whiteSpace: "nowrap" },
+  weekList: { marginTop: 18 },
+  weekRow: { display: "flex", alignItems: "center", gap: 10, padding: "9px 4px", borderBottom: "1px solid #18180f" },
+  ragDot: { width: 9, height: 9, borderRadius: "50%", flexShrink: 0 },
+  weekRowLabel: { fontSize: 12, color: "#cfcfc4", width: 64, fontWeight: 700 },
+  weekRowSets: { fontSize: 11, color: "#6f6e64", width: 52 },
+  weekRowPct: { fontSize: 13, fontWeight: 700, width: 48 },
+  weekRowTag: { fontSize: 10, color: "#86857a", letterSpacing: 0.5, flex: 1, textTransform: "uppercase" },
+  wow: { fontSize: 11, fontWeight: 700 },
+  avgRow: { fontSize: 11, color: "#86857a", textAlign: "center", padding: "16px 0 4px", letterSpacing: 0.5 },
+  liftRow: { display: "flex", alignItems: "center", gap: 11, padding: "11px 4px", borderBottom: "1px solid #18180f" },
+  liftMain: { flex: 1, minWidth: 0 },
+  liftName: { fontSize: 13, fontWeight: 700, fontFamily: "'Archivo', sans-serif", color: "#f4f3ec" },
+  liftSub: { fontSize: 10.5, color: "#6f6e64", marginTop: 2 },
+  liftDelta: { fontSize: 13, fontWeight: 700, whiteSpace: "nowrap" },
+  footer: { textAlign: "center", fontSize: 10, color: "#4d4d44", padding: "18px 0 8px", letterSpacing: 1 },
+};
+
+const CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Space+Mono:wght@400;700&display=swap');
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; background: #0c0c0a; }
+.tab:active { transform: scale(.95); }
+.pip:active { transform: scale(.85); }
+.pip:hover { border-color: #d4ff3f; }
+.reset:hover { color: #ff5e3a; border-color: #ff5e3a; }
+.logbtn:hover { color: #d4ff3f; }
+.savebtn:active { transform: scale(.95); }
+.histdel:hover { color: #ff5e3a; }
+.vt:active { transform: scale(.97); }
+.tabs::-webkit-scrollbar { display: none; }
+.weekChart::-webkit-scrollbar { display: none; }
+`;
+
+
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(React.createElement(App));
+
+</script>
+</body>
+</html>
